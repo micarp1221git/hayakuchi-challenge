@@ -2059,6 +2059,10 @@ const state = {
   analyserNode: null,
   sourceNode: null,
   processorNode: null,
+  runId: 0,
+  autoStopTimer: null,
+  recognitionTimeout: null,
+  startingRecording: false,
   rawSamples: [],
   // Recording
   recordStartTime: 0,
@@ -2746,12 +2750,20 @@ function setupSpeechRecognition() {
     return;
   }
   state.hasSpeechRecognition = true;
-  state.recognition = new SR();
+  // 前の回の認識が残っていたら止める（残ったままだと次の回の認識が始まらない・前の回の結果が混ざる）
+  if (state.recognition) {
+    const old = state.recognition;
+    old.onresult = null; old.onerror = null; old.onend = null;
+    try { old.abort(); } catch {}
+  }
+  const rec = new SR();
+  state.recognition = rec;
   state.recognition.lang = 'ja-JP';
   state.recognition.continuous = true;
   state.recognition.interimResults = false;
   state.recognition.maxAlternatives = 3;
   state.recognition.onresult = (e) => {
+    if (state.recognition !== rec) return;
     let text = '';
     for (let i = 0; i < e.results.length; i++) {
       text += e.results[i][0].transcript;
@@ -2759,6 +2771,7 @@ function setupSpeechRecognition() {
     state.recognizedText = text;
   };
   state.recognition.onerror = (e) => {
+    if (state.recognition !== rec) return;
     console.warn('SpeechRecognition error:', e.error);
     state.speechError = e.error;
     if (e.error === 'no-speech') {
@@ -2770,6 +2783,7 @@ function setupSpeechRecognition() {
     }
   };
   state.recognition.onend = () => {
+    if (state.recognition !== rec) return;
     state.recognitionDone = true;
   };
 }
@@ -2790,8 +2804,29 @@ function initAudioContext() {
 }
 
 async function startRecording() {
-  initAudioContext();
-  if (state.audioCtx.state === 'suspended') await state.audioCtx.resume();
+  if (state.isRecording || state.startingRecording) return;
+  state.startingRecording = true;
+  try {
+    initAudioContext();
+    // iPhoneでは 'interrupted' になることがあるので、動いていなければ起こす
+    if (state.audioCtx.state !== 'running') { try { await state.audioCtx.resume(); } catch {} }
+    // マイクが切れていたら取り直す（アプリを裏に回したあとなど）
+    const track = state.stream && state.stream.getAudioTracks()[0];
+    if (!track || track.readyState !== 'live') {
+      const ok = await requestMic();
+      if (!ok) {
+        document.getElementById('record-hint').textContent = 'マイクにアクセスできません';
+        return;
+      }
+    }
+  } finally {
+    state.startingRecording = false;
+  }
+  // 前の回の後始末（自動停止のタイマー・つなぎっぱなしの音の線）
+  clearTimeout(state.autoStopTimer);
+  clearTimeout(state.recognitionTimeout);
+  cleanupAudio();
+  const runId = ++state.runId;
 
   state.rawSamples = [];
   state.recognizedText = '';
@@ -2834,7 +2869,7 @@ async function startRecording() {
   drawLiveWaveform();
 
   // Auto-stop after max time
-  setTimeout(() => { if (state.isRecording) stopRecording(); }, CONFIG.maxRecordSec * 1000);
+  state.autoStopTimer = setTimeout(() => { if (state.isRecording && state.runId === runId) stopRecording(); }, CONFIG.maxRecordSec * 1000);
 
   // Recording progress bar
   startRecordProgress();
@@ -2847,6 +2882,8 @@ async function startRecording() {
 function stopRecording() {
   state.isRecording = false;
   state.recordDuration = (performance.now() - state.recordStartTime) / 1000;
+  clearTimeout(state.autoStopTimer);
+  const runId = state.runId;
 
   clearInterval(state.timerInterval);
   cancelAnimationFrame(state.animFrameId);
@@ -2865,6 +2902,17 @@ function stopRecording() {
     state.sourceNode.disconnect();
     state.sourceNode = null;
   }
+  if (state.analyserNode) {
+    try { state.analyserNode.disconnect(); } catch {}
+  }
+
+  // 「戻る」で止めたときは、結果を出さずに終わる
+  if (state.cancelProcessing) {
+    stopRecordProgress();
+    document.getElementById('btn-record').classList.remove('recording');
+    document.getElementById('record-hint').textContent = 'タップして録音開始';
+    return;
+  }
 
   // Stop recording progress bar
   stopRecordProgress();
@@ -2879,7 +2927,7 @@ function stopRecording() {
   // Wait for speech recognition to finish, then process
   state.recognitionDone = !state.hasSpeechRecognition;
   const waitForRecognition = () => {
-    if (state.cancelProcessing) return; // Back button pressed — skip processing
+    if (state.runId !== runId) return; // 戻る・次の回が始まった — この回の結果は出さない
     if (state.recognitionDone) {
       processResults();
     } else {
@@ -2888,7 +2936,7 @@ function stopRecording() {
   };
   // Start polling, with a hard timeout of 3s
   setTimeout(waitForRecognition, 200);
-  setTimeout(() => { if (!state.recognitionDone) { state.recognitionDone = true; } }, 3000);
+  state.recognitionTimeout = setTimeout(() => { if (state.runId === runId && !state.recognitionDone) { state.recognitionDone = true; } }, 3000);
 }
 
 function updateTimerDisplay() {
@@ -4152,6 +4200,10 @@ function setupEventListeners() {
   document.getElementById('btn-challenge-back').addEventListener('click', () => {
     state.cancelProcessing = true;
     if (state.isRecording) stopRecording();
+    state.runId++; // 解析待ちの途中でも、この回の結果は出さない
+    clearTimeout(state.autoStopTimer);
+    clearTimeout(state.recognitionTimeout);
+    if (state.recognition) { try { state.recognition.abort(); } catch {} }
     cleanupAudio();
     document.getElementById('analyzing-overlay').classList.remove('active');
     showScreen('top');
