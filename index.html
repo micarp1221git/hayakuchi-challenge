@@ -1694,6 +1694,8 @@ body {
 }
 
 /* 広告バナー（アプリ版のみ・画面の下の安全域の上に出る）が出ている間は、その高さぶん持ち上げる（2026-09-24） */
+/* Androidアプリ版: 時計の帯の下から画面を始める（Capacitorが入れる変数。iPhone版とブラウザ版では0） */
+body{padding-top:var(--safe-area-inset-top,0px)}
 body.has-ad{padding-bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom,0px))}
 body.has-ad .bottom-nav{bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom,0px));padding-bottom:6px}
 </style>
@@ -2764,6 +2766,54 @@ function selectPhrase(id) {
 }
 
 // ===== Speech Recognition Setup =====
+/* ===== Androidアプリ版の声の聞き取り =====
+   Androidのアプリの中（WebView）にはブラウザの SpeechRecognition が無いので、
+   端末の聞き取り（Capacitorの部品）を、同じ形（start/stop/abort・onresult/onerror/onend）で包む。
+   iPhone版とブラウザ版はここを通らない。 */
+(function () {
+  const C = window.Capacitor;
+  if (!C || !C.getPlatform || C.getPlatform() !== 'android') return;
+  const P = C.Plugins && C.Plugins.SpeechRecognition;
+  if (!P) return;
+  class AndroidSR {
+    constructor() { this.lang = 'ja-JP'; this._text = ''; this._subs = []; this._ended = false; }
+    _end() {
+      if (this._ended) return;
+      this._ended = true;
+      this._subs.forEach(h => { try { h.remove(); } catch {} });
+      this._subs = [];
+      if (this.onend) this.onend();
+    }
+    async start() {
+      this._ended = false; this._text = '';
+      try {
+        const perm = await P.requestPermissions();
+        if (perm && perm.speechRecognition && perm.speechRecognition !== 'granted') {
+          if (this.onerror) this.onerror({ error: 'not-allowed' });
+          this._end(); return;
+        }
+        this._subs.push(await P.addListener('partialResults', d => {
+          const m = d && d.matches;
+          if (m && m.length) {
+            this._text = m[0];
+            if (this.onresult) this.onresult({ results: [[{ transcript: this._text }]] });
+          }
+        }));
+        this._subs.push(await P.addListener('listeningState', d => {
+          if (d && d.status === 'stopped') setTimeout(() => this._end(), 400);
+        }));
+        await P.start({ language: this.lang, maxResults: 3, partialResults: true, popup: false });
+      } catch (err) {
+        if (this.onerror) this.onerror({ error: 'audio-capture' });
+        this._end();
+      }
+    }
+    stop() { try { P.stop(); } catch {} setTimeout(() => this._end(), 1200); }
+    abort() { this.onresult = null; this.onerror = null; this.onend = null; try { P.stop(); } catch {} this._end(); }
+  }
+  window.SpeechRecognition = AndroidSR;
+})();
+
 function setupSpeechRecognition() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
