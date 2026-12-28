@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hayakuchi-v18';
+const CACHE_NAME = 'hayakuchi-v19';
 const ASSETS = [
   './index.html',
   './早口言葉データ.json',
@@ -10,6 +10,8 @@ const ASSETS = [
   './icon-512-maskable.png',
   './apple-touch-icon.png',
   './mascot.png',
+  './app-mainichi.jpg',
+  './app-mame.jpg',
 ];
 
 self.addEventListener('install', (e) => {

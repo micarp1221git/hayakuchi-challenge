@@ -1177,6 +1177,15 @@ body {
 }
 
 /* ===== Reset Button ===== */
+.more-apps { margin-top: 28px; }
+.more-apps-title { font-size: calc(13px * var(--fs)); font-weight: 700; color: var(--on-surface-variant); margin: 0 0 8px 4px; }
+.more-app { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--outline-variant); border-radius: var(--rounded-lg); text-decoration: none; color: inherit; }
+.more-app + .more-app { margin-top: 8px; }
+.more-app img { border-radius: 11px; flex: none; }
+.more-app-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.more-app-name { font-size: calc(15px * var(--fs)); font-weight: 700; color: var(--on-surface); }
+.more-app-desc { font-size: calc(12px * var(--fs)); color: var(--on-surface-variant); margin-top: 2px; }
+.more-app-arrow { color: var(--outline); font-size: 22px; }
 .reset-area {
   text-align: center;
   padding: 24px 0 8px;
@@ -1798,6 +1807,19 @@ body.has-ad .bottom-nav{bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom
 
     <div class="level-tabs" id="level-tabs"></div>
     <div class="progress-path" id="progress-path"></div>
+    <div class="more-apps">
+      <p class="more-apps-title">同じ作者のアプリ</p>
+      <a class="more-app" href="https://apps.apple.com/jp/app/id6814191493" target="_blank" rel="noopener">
+        <img src="app-mainichi.jpg" alt="" width="48" height="48">
+        <span class="more-app-text"><span class="more-app-name">ボイトレ、毎日10秒</span><span class="more-app-desc">毎朝1文を読んで、声をはかる</span></span>
+        <span class="more-app-arrow" aria-hidden="true">›</span>
+      </a>
+      <a class="more-app" href="https://apps.apple.com/jp/app/id6814191307" target="_blank" rel="noopener">
+        <img src="app-mame.jpg" alt="" width="48" height="48">
+        <span class="more-app-text"><span class="more-app-name">ボイトレ豆知識</span><span class="more-app-desc">知っているだけで変わる、声の話</span></span>
+        <span class="more-app-arrow" aria-hidden="true">›</span>
+      </a>
+    </div>
     <div class="reset-area">
       <button class="btn-reset" id="btn-reset">記録をリセット</button>
     </div>
