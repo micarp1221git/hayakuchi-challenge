@@ -4018,7 +4018,7 @@ function generateShareCard() {
   // Footer
   ctx.fillStyle = '#727785';
   ctx.font = '500 13px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('🦜 hayakuchi-challenge.app', W / 2, H - 52);
+  ctx.fillText('🦜 App Storeで「早口言葉チャレンジ」', W / 2, H - 52);
 
   return canvas;
 }
@@ -4029,7 +4029,7 @@ async function shareResult() {
 
   const r = state.lastResult;
   const blocks = '🟦'.repeat(Math.round(r.score / 10)) + '⬜'.repeat(10 - Math.round(r.score / 10));
-  const text = `早口言葉チャレンジ\n「${r.phrase.text}」\n${r.score}点 ${r.rank}\n${blocks}`;
+  const text = `早口言葉チャレンジ\n「${r.phrase.text}」\n${r.score}点 ${r.rank}\n${blocks}\n\nあなたは何点？\nhttps://apps.apple.com/jp/app/id6814170874`;
 
   // Try Web Share API with image
   if (navigator.share && navigator.canShare) {

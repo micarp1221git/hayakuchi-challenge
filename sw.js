@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hayakuchi-v17';
+const CACHE_NAME = 'hayakuchi-v18';
 const ASSETS = [
   './index.html',
   './早口言葉データ.json',
