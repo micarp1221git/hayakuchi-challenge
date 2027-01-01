@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hayakuchi-v21';
+const CACHE_NAME = 'hayakuchi-v22';
 const ASSETS = [
   './index.html',
   './kanji-yomi.js',

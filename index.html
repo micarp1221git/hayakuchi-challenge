@@ -2898,7 +2898,9 @@ async function startRecording() {
     if (state.audioCtx.state !== 'running') { try { await state.audioCtx.resume(); } catch {} }
     // マイクが切れていたら取り直す（アプリを裏に回したあとなど）
     const track = state.stream && state.stream.getAudioTracks()[0];
-    if (!track || track.readyState !== 'live') {
+    // 2027-01-01: 線は生きているのに音が来ない（muted）こともある。続けて何回も録ったあとに起きる
+    if (!track || track.readyState !== 'live' || track.muted) {
+      if (state.stream) { try { state.stream.getTracks().forEach(t => t.stop()); } catch {} state.stream = null; }
       const ok = await requestMic();
       if (!ok) {
         document.getElementById('record-hint').textContent = 'マイクにアクセスできません';
@@ -3596,6 +3598,22 @@ function processResults() {
   const windowMs = CONFIG.analysisWindowMs;
   const envelope = calculateRMSEnvelope(samples, windowSize);
 
+  // 2027-01-01 みかさん「たまに波形でずに分析だけでる（続けて何回もやったあと）」:
+  // 聞き取りには声が入ったのに、録音の側がほぼ無音の回がある。波形もハリ・リズム・なめらかさも測れないので、
+  // 結果は出さず、マイクと音の土台を作り直して、もう1回録ってもらう。2回続いたら、あきらめて結果を出す。
+  const koeMax = envelope.reduce((m, v) => Math.max(m, v), 0);
+  if (!(koeMax >= 0.005) && (state.koeNashiCount || 0) < 1) {
+    state.koeNashiCount = (state.koeNashiCount || 0) + 1;
+    document.getElementById('analyzing-overlay').classList.remove('active');
+    try { if (state.stream) state.stream.getTracks().forEach(t => t.stop()); } catch {}
+    state.stream = null;
+    try { if (state.audioCtx) state.audioCtx.close(); } catch {}
+    state.audioCtx = null; state.analyserNode = null;
+    document.getElementById('record-hint').textContent = '声が録れませんでした。もう1回タップしてください';
+    return;
+  }
+  state.koeNashiCount = 0;
+
   const phrase = state.currentPhrase;
   const accuracy = state.hasSpeechRecognition ? calculateAccuracy(state.recognizedText, phrase) : null;
   const speed = calculateSpeedScore(state.recordDuration, phrase.yomi.length);
@@ -3768,7 +3786,7 @@ function drawResultWaveform(peaks, envelope) {
 
   // Draw raw waveform (peaks min/max fill)
   if (peaks && peaks.length > 0) {
-    const globalMax = peaks.reduce((m, p) => Math.max(m, Math.abs(p.min), Math.abs(p.max)), 0) || 1;
+    const globalMax = Math.max(0.02, peaks.reduce((m, p) => Math.max(m, Math.abs(p.min), Math.abs(p.max)), 0) || 0);   // 無音の回に、雑音を画面いっぱいに引きのばさない
     const n = peaks.length;
     const xStep = W / n;
 
