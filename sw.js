@@ -1,6 +1,7 @@
 const CACHE_NAME = 'hayakuchi-v19';
 const ASSETS = [
   './index.html',
+  './kanji-yomi.js',
   './早口言葉データ.json',
   './manifest.json',
   './icon.svg',

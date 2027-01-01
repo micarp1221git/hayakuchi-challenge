@@ -1987,6 +1987,7 @@ body.has-ad .bottom-nav{bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom
 <!-- ===== Confetti Container ===== -->
 <div class="confetti-container" id="confetti-container"></div>
 
+<script src="kanji-yomi.js"></script>
 <script>
 /* ============================================================
    早口言葉チャレンジ — Main Application
@@ -3135,7 +3136,8 @@ function calculateAccuracy(recognized, phrase) {
   const score2 = stringSimilarity(rHira, phrase.yomi);
   // Compare with yomi (ruby-aware kanji→hiragana conversion)
   const rRuby = recognizedToHira(recognized, phrase);
-  const score3 = stringSimilarity(rRuby, phrase.yomi);
+  // 2027-01-01: 読みで照らす（聞き取りが別の漢字を当てても、読みが合えば言えたとする）
+  const score3 = _hyYomiScore(recognized, phrase);
 
   let best = Math.max(score1, score2, score3);
 
@@ -3143,7 +3145,8 @@ function calculateAccuracy(recognized, phrase) {
   // お題と違う漢字（同じ読みの別漢字）を返すと、読みに変換できず不当に低くなる。
   // 変換後もまだ漢字が残っている＝この状態。ちゃんと声を出している（長さが十分）なら
   // 認識の漢字選択のせいで落とさないよう、下限を設ける。
-  const stillHasKanji = /[一-鿿]/.test(rRuby);
+  // 2027-01-01: 下止めは、読みの表に無い漢字が残ったときだけ（表にある漢字は読みで照らせる）
+  const stillHasKanji = [...rRuby].some(ch => /[一-鿿]/.test(ch) && !(window.KANJI_YOMI && window.KANJI_YOMI[ch]));
   const spokeEnough = r.length >= (phrase.yomi ? phrase.yomi.length * 0.4 : 3);
   if (stillHasKanji && spokeEnough) {
     best = Math.max(best, 0.7);
@@ -3283,7 +3286,7 @@ function countMispronunciations(recognized, phrase) {
   if (a === bYomi || a === bText) return 0;
   const c1 = countErrorClusters(a, bYomi);
   const c2 = countErrorClusters(a, bText);
-  return Math.min(c1, c2);
+  return Math.min(c1, c2, _hyErrorClusters(recognized, phrase));   // 2027-01-01: 読みで照らした数も入れる
 }
 function countErrorClusters(a, b) {
   if (a === b) return 0;
@@ -3449,47 +3452,94 @@ function recognizedToHira(recognized, phrase) {
   return toHira(text);
 }
 
-// Character-level alignment using Levenshtein backtrace
+/* 聞き取った文を「読み」でお題と照らす（2027-01-01 みかさん「文字起こしからミスちゃんと拾えてます？」）
+   スマホの聞き取りは漢字まじりで返す。お題に無い漢字（投げし・他の など）は、
+   その漢字の読みの表（KANJI_YOMI）に、お題のその場所の読みがあれば「言えた」とする。
+   読みが合わない漢字は、いままでどおり「間違い」。 */
+function _hyClean(s){ return String(s).replace(/[\s　、。！？!?,.\-]/g, ''); }
+function _hyHira(s){ return s.replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60)); }
+function _hyIsKanji(ch){ return /[\u3400-\u9FFF\uF900-\uFAFF]/.test(ch); }
+const _HY_DAKU = {'か':'が','き':'ぎ','く':'ぐ','け':'げ','こ':'ご','さ':'ざ','し':'じ','す':'ず','せ':'ぜ','そ':'ぞ','た':'だ','ち':'ぢ','つ':'づ','て':'で','と':'ど','は':'ばぱ','ひ':'びぴ','ふ':'ぶぷ','へ':'べぺ','ほ':'ぼぽ'};
+// 漢字 k が、読み span に当たるか（読みそのもの・送りがなの前まで・連濁・促音）
+function _hyYomiAtaru(k, span){
+  const tab = (typeof window !== 'undefined' && window.KANJI_YOMI) || (typeof KANJI_YOMI !== 'undefined' && KANJI_YOMI) || null;
+  if (!tab || !tab[k]) return false;
+  for (const r of tab[k].split(' ')) {
+    const cands = [r];
+    const d = _HY_DAKU[r[0]];
+    if (d) for (const c of d) cands.push(c + r.slice(1));
+    for (const c of cands.slice()) if (c.length >= 2 && /[きくちつ]$/.test(c)) cands.push(c.slice(0, -1) + 'っ');
+    for (const c of cands) { if (c === span || (c.length > span.length && c.startsWith(span))) return true; }
+  }
+  return false;
+}
+// 聞き取った文を、かなと漢字の並びにする（お題のルビにある漢字は先に読みへ。「々」は前の字をくり返す）
+function _hyTokens(recognized, phrase){
+  let text = _hyClean(recognized);
+  if (phrase.ruby) {
+    const pairs = []; const re = /<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>/g; let m;
+    while ((m = re.exec(phrase.ruby)) !== null) pairs.push([m[1], m[2]]);
+    pairs.sort((a, b) => b[0].length - a[0].length);
+    for (const [k, r] of pairs) text = text.split(k).join(r);
+  }
+  text = _hyHira(text);
+  const out = [];
+  for (const ch of text) out.push(ch === '々' && out.length ? out[out.length - 1] : ch);
+  return out;
+}
+const _HY_MAXSPAN = 5;
 function alignCharacters(recognized, phrase) {
   if (!recognized || recognized.trim() === '') return [];
-
-  const a = recognizedToHira(recognized, phrase);
-  const b = phrase.yomi; // already hiragana
-
+  const a = _hyTokens(recognized, phrase);
+  const b = _hyClean(phrase.yomi);   // 読みに空白が入っているお題がある
   const m = a.length, n = b.length;
   if (m === 0 || n === 0) return b.split('').map(ch => ({ char: ch, type: 'miss' }));
-
-  // Build DP table
-  const dp = Array.from({ length: m + 1 }, (_, i) => { const r = new Array(n + 1); r[0] = i; return r; });
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  const INF = 1e9;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(INF));
+  const how = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0)); // 1=同じ 2=間違い 3=飛ばした 4=余分 10+k=漢字がk字ぶんの読みに当たった
+  dp[0][0] = 0;
+  for (let j = 1; j <= n; j++) { dp[0][j] = j; how[0][j] = 3; }
   for (let i = 1; i <= m; i++) {
+    dp[i][0] = i; how[i][0] = 4;
+    const kanji = _hyIsKanji(a[i-1]);
     for (let j = 1; j <= n; j++) {
-      dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1] : 1 + Math.min(dp[i-1][j-1], dp[i][j-1], dp[i-1][j]);
+      let best = INF, h = 0;
+      if (a[i-1] === b[j-1]) { best = dp[i-1][j-1]; h = 1; }
+      if (kanji) {
+        for (let k = 1; k <= _HY_MAXSPAN && k <= j; k++) {
+          if (dp[i-1][j-k] < best && _hyYomiAtaru(a[i-1], b.slice(j - k, j))) { best = dp[i-1][j-k]; h = 10 + k; }
+        }
+      }
+      if (dp[i-1][j-1] + 1 < best) { best = dp[i-1][j-1] + 1; h = 2; }
+      if (dp[i][j-1] + 1 < best) { best = dp[i][j-1] + 1; h = 3; }
+      if (dp[i-1][j] + 1 < best) { best = dp[i-1][j] + 1; h = 4; }
+      dp[i][j] = best; how[i][j] = h;
     }
   }
-
-  // Backtrace — build combined alignment showing matches, misses, AND extras
-  let i = m, j = n;
-  const ops = [];
-
+  let i = m, j = n; const ops = [];
   while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && a[i-1] === b[j-1]) {
-      ops.push({ type: 'match', char: b[j-1] });
-      i--; j--;
-    } else if (i > 0 && j > 0 && dp[i][j] === dp[i-1][j-1] + 1) {
-      ops.push({ type: 'wrong', char: b[j-1], actual: a[i-1] });
-      i--; j--;
-    } else if (j > 0 && (i === 0 || dp[i][j] === dp[i][j-1] + 1)) {
-      ops.push({ type: 'miss', char: b[j-1] });
-      j--;
-    } else {
-      ops.push({ type: 'extra', char: a[i-1] });
-      i--;
-    }
+    const h = how[i][j];
+    if (h === 1) { ops.push({ type: 'match', char: b[j-1] }); i--; j--; }
+    else if (h >= 10) { const k = h - 10; for (let x = 0; x < k; x++) ops.push({ type: 'match', char: b[j-1-x] }); i--; j -= k; }
+    else if (h === 2) { ops.push({ type: 'wrong', char: b[j-1], actual: a[i-1] }); i--; j--; }
+    else if (h === 3) { ops.push({ type: 'miss', char: b[j-1] }); j--; }
+    else { ops.push({ type: 'extra', char: a[i-1] }); i--; }
   }
-
   ops.reverse();
   return ops;
+}
+// 読みで照らした正確さ（0〜1）。お題の字数と、余分に言った字をあわせた長さで割る
+function _hyYomiScore(recognized, phrase){
+  const ops = alignCharacters(recognized, phrase);
+  if (!ops.length) return 0;
+  const bad = ops.filter(o => o.type !== 'match').length;
+  return Math.max(0, 1 - bad / ops.length);
+}
+function _hyErrorClusters(recognized, phrase){
+  const ops = alignCharacters(recognized, phrase);
+  let c = 0, inErr = false;
+  for (const o of ops) { if (o.type !== 'match') { if (!inErr) { c++; inErr = true; } } else inErr = false; }
+  return c;
 }
 
 // ===== Scoring =====
