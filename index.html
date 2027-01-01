@@ -2846,15 +2846,19 @@ function setupSpeechRecognition() {
   state.recognition = rec;
   state.recognition.lang = 'ja-JP';
   state.recognition.continuous = true;
-  state.recognition.interimResults = false;
+  state.recognition.interimResults = true;   // 2027-01-01: 止めた時に確定が間に合わなかった後ろの言葉も拾う（「きつつきつつく木」が「キツツキ」だけになった）
   state.recognition.maxAlternatives = 3;
   state.recognition.onresult = (e) => {
     if (state.recognition !== rec) return;
     let text = '';
+    const alts = ['', '', ''];   // 聞き取りの第2・第3候補も取っておく（判定のときに、お題にいちばん近いものを使う）
     for (let i = 0; i < e.results.length; i++) {
-      text += e.results[i][0].transcript;
+      const r = e.results[i];
+      text += r[0].transcript;
+      for (let k = 0; k < 3; k++) alts[k] += (r[Math.min(k, r.length - 1)] || r[0]).transcript;
     }
     state.recognizedText = text;
+    state.recognizedAlts = alts;
   };
   state.recognition.onerror = (e) => {
     if (state.recognition !== rec) return;
@@ -2918,6 +2922,7 @@ async function startRecording() {
 
   state.rawSamples = [];
   state.recognizedText = '';
+  state.recognizedAlts = [];
   state.recognitionDone = false;
   state.speechError = null;
 
@@ -3615,6 +3620,18 @@ function processResults() {
   state.koeNashiCount = 0;
 
   const phrase = state.currentPhrase;
+  // 2027-01-01 みかさん「きつつきつつく木がずっとクリア出来ない。言えてるのに」:
+  // 聞き取りの候補（最大3つ）のうち、お題にいちばん近いものを使う。読みが1字ずつに分かれない書き方は、かなに直す
+  if (state.hasSpeechRecognition) {
+    const jukuji = t => (t || '').replace(/啄木鳥/g, 'きつつき');
+    let best = jukuji(state.recognizedText), bestScore = -1;
+    for (const c of [state.recognizedText].concat(state.recognizedAlts || [])) {
+      const t = jukuji(c); if (!t) continue;
+      let sc = 0; try { sc = calculateAccuracy(t, phrase); } catch {}
+      if (sc > bestScore) { bestScore = sc; best = t; }
+    }
+    state.recognizedText = best;
+  }
   const accuracy = state.hasSpeechRecognition ? calculateAccuracy(state.recognizedText, phrase) : null;
   const speed = calculateSpeedScore(state.recordDuration, phrase.yomi.length);
   const articulation = calculateArticulation(envelope);
