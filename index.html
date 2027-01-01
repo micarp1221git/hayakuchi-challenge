@@ -283,6 +283,7 @@ body {
 .btn-record {
   width: 84px;
   height: 84px;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 4px solid var(--tertiary);
   background: var(--surface);
@@ -346,14 +347,16 @@ body {
 
 .btn-back {
   position: absolute;
-  top: 48px; left: 12px;
+  top: 8px; left: 12px;
+  min-height: 44px;
   background: none;
   border: none;
   color: var(--on-primary);
-  font-size: 28px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
   cursor: pointer;
-  padding: 8px;
-  opacity: 0.8;
+  padding: 8px 12px 8px 6px;
   z-index: 10;
 }
 
@@ -361,7 +364,7 @@ body {
 .result-header {
   background: linear-gradient(135deg, var(--primary), var(--primary-container));
   color: var(--on-primary);
-  padding: 48px 20px 24px;
+  padding: 60px 20px 24px;
   text-align: center;
 }
 .result-phrase {
@@ -1674,7 +1677,7 @@ body {
 /* ===== Reduced Motion (Accessibility) ===== */
 /* Compact challenge screen on short viewports */
 @media (max-height: 700px) {
-  .challenge-header { padding: 44px 16px 16px; }
+  .challenge-header { padding: 54px 16px 16px; }
   .challenge-phrase { font-size: calc(18px * var(--fs)); }
   .waveform-container { height: 80px; }
   .timer { font-size: 36px; }
@@ -1697,6 +1700,7 @@ body {
 /* Androidアプリ版: 時計の帯の下から画面を始める（Capacitorが入れる変数。iPhone版とブラウザ版では0） */
 body{padding-top:var(--safe-area-inset-top,0px)}
 body.has-ad{padding-bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom,0px))}
+body.has-ad #screen-challenge{height:calc(100dvh - var(--ad-h,0px) - env(safe-area-inset-bottom,0px))}
 body.has-ad .bottom-nav{bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom,0px));padding-bottom:6px}
 </style>
 <style id="kintsugi-repair">
@@ -1831,7 +1835,7 @@ body.has-ad .bottom-nav{bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom
 <!-- ===== CHALLENGE SCREEN ===== -->
 <div id="screen-challenge" class="screen">
   <div class="challenge-header" style="position:relative">
-    <button class="btn-back" id="btn-challenge-back" aria-label="戻る">‹</button>
+    <button class="btn-back" id="btn-challenge-back" >‹ もどる</button>
     <p class="challenge-phrase" id="challenge-phrase"></p>
     <p class="challenge-yomi" id="challenge-yomi"></p>
   </div>
@@ -1861,7 +1865,8 @@ body.has-ad .bottom-nav{bottom:calc(var(--ad-h,0px) + env(safe-area-inset-bottom
 
 <!-- ===== RESULT SCREEN ===== -->
 <div id="screen-result" class="screen">
-  <div class="result-header">
+  <div class="result-header" style="position:relative">
+    <button class="btn-back" id="btn-result-back">‹ もどる</button>
     <p class="result-phrase" id="result-phrase"></p>
     <div class="result-score-circle">
       <span class="result-score-num" id="result-score">0</span>
@@ -2343,7 +2348,13 @@ function syncUnlockedLevelsWithProgress() {
 }
 
 // ===== Screen Management =====
+// 画面を替えたら上から見せる。前の画面のスクロールが残ると「もどる」が画面の外に出る（2027-01-01 みかさん「難しいやつから戻れない」）
+// お題一覧だけは、選んだ所に戻す
+let topScrollY = 0;
 function showScreen(name) {
+  const prev = document.querySelector('.screen.active');
+  const prevId = prev ? prev.id : '';
+  if (prevId === 'screen-top') topScrollY = window.scrollY;
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('screen-' + name).classList.add('active');
 
@@ -2357,6 +2368,7 @@ function showScreen(name) {
   } else {
     nav.classList.add('hidden');
   }
+  if (prevId !== 'screen-' + name) window.scrollTo(0, name === 'top' ? topScrollY : 0);
 }
 
 // ===== Splash Screen =====
@@ -3817,8 +3829,8 @@ function drawRadarChart(scores) {
   ctx.clearRect(0, 0, W, H);
 
   const cx = W / 2;
-  const cy = H / 2 + 4;
-  const radius = Math.min(W, H) * 0.38;
+  const cy = H / 2 + 12;
+  const radius = Math.min(W, H) * 0.35;
 
   const labels = ['正確さ', 'スピード', 'なめらかさ', 'リズム', '声のハリ'];
   const keys = ['accuracy', 'speed', 'smoothness', 'rhythm', 'volume'];
@@ -4324,11 +4336,11 @@ function setupEventListeners() {
   });
 
   // Home
-  document.getElementById('btn-home').addEventListener('click', () => {
+  ['btn-home', 'btn-result-back'].forEach(id => document.getElementById(id).addEventListener('click', () => {
     state.pendingLevelUp = null;
     showScreen('top');
     renderTopScreen();
-  });
+  }));
 
   // Share
   document.getElementById('btn-share').addEventListener('click', () => {
