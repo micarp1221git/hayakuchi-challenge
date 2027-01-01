@@ -3461,7 +3461,9 @@ function _hyHira(s){ return s.replace(/[\u30A1-\u30F6]/g, ch => String.fromCharC
 function _hyIsKanji(ch){ return /[\u3400-\u9FFF\uF900-\uFAFF]/.test(ch); }
 const _HY_DAKU = {'か':'が','き':'ぎ','く':'ぐ','け':'げ','こ':'ご','さ':'ざ','し':'じ','す':'ず','せ':'ぜ','そ':'ぞ','た':'だ','ち':'ぢ','つ':'づ','て':'で','と':'ど','は':'ばぱ','ひ':'びぴ','ふ':'ぶぷ','へ':'べぺ','ほ':'ぼぽ'};
 // 漢字 k が、読み span に当たるか（読みそのもの・送りがなの前まで・連濁・促音）
+let _hyOdai = {};   // いまのお題のルビにある、1字の漢字の読み
 function _hyYomiAtaru(k, span){
+  if (_hyOdai[k] && _hyOdai[k].includes(span)) return true;
   const tab = (typeof window !== 'undefined' && window.KANJI_YOMI) || (typeof KANJI_YOMI !== 'undefined' && KANJI_YOMI) || null;
   if (!tab || !tab[k]) return false;
   for (const r of tab[k].split(' ')) {
@@ -3480,8 +3482,13 @@ function _hyTokens(recognized, phrase){
     const pairs = []; const re = /<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>/g; let m;
     while ((m = re.exec(phrase.ruby)) !== null) pairs.push([m[1], m[2]]);
     pairs.sort((a, b) => b[0].length - a[0].length);
-    for (const [k, r] of pairs) text = text.split(k).join(r);
-  }
+    // 1字の漢字は置き換えず、そのお題での読みとして照らす（来る／来ない のように読みが2つある字がある）
+    _hyOdai = {};
+    for (const [k, r] of pairs) {
+      if ([...k].length === 1 && _hyIsKanji(k)) (_hyOdai[k] = _hyOdai[k] || []).push(_hyHira(r));
+      else text = text.split(k).join(r);
+    }
+  } else { _hyOdai = {}; }
   text = _hyHira(text);
   const out = [];
   for (const ch of text) out.push(ch === '々' && out.length ? out[out.length - 1] : ch);
