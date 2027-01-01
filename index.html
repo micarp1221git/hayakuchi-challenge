@@ -229,7 +229,7 @@ body {
 .challenge-header {
   background: linear-gradient(135deg, var(--primary), var(--primary-container));
   color: var(--on-primary);
-  padding: 56px 20px 24px;
+  padding: 94px 20px 24px;
   text-align: center;
   position: relative;
   flex-shrink: 0;
@@ -347,7 +347,8 @@ body {
 
 .btn-back {
   position: absolute;
-  top: 8px; left: 12px;
+  /* iPhoneのアプリは画面のいちばん上から始まる。時計の帯とダイナミックアイランドの下（48px〜）に置く */
+  top: 48px; left: 12px;
   min-height: 44px;
   background: none;
   border: none;
@@ -364,7 +365,7 @@ body {
 .result-header {
   background: linear-gradient(135deg, var(--primary), var(--primary-container));
   color: var(--on-primary);
-  padding: 60px 20px 24px;
+  padding: 94px 20px 24px;
   text-align: center;
 }
 .result-phrase {
@@ -1677,7 +1678,7 @@ body {
 /* ===== Reduced Motion (Accessibility) ===== */
 /* Compact challenge screen on short viewports */
 @media (max-height: 700px) {
-  .challenge-header { padding: 54px 16px 16px; }
+  .challenge-header { padding: 92px 16px 12px; }
   .challenge-phrase { font-size: calc(18px * var(--fs)); }
   .waveform-container { height: 80px; }
   .timer { font-size: 36px; }
@@ -3458,12 +3459,14 @@ function recognizedToHira(recognized, phrase) {
    読みが合わない漢字は、いままでどおり「間違い」。 */
 function _hyClean(s){ return String(s).replace(/[\s　、。！？!?,.\-]/g, ''); }
 function _hyHira(s){ return s.replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60)); }
+// 助詞の「は・へ・を」は「わ・え・お」と読む。聞き取りは字で返すので、同じ音として照らす（2027-01-01「にわにはにわ」）
+function _hyOto(s){ return s.replace(/は/g, 'わ').replace(/へ/g, 'え').replace(/を/g, 'お'); }
 function _hyIsKanji(ch){ return /[\u3400-\u9FFF\uF900-\uFAFF]/.test(ch); }
 const _HY_DAKU = {'か':'が','き':'ぎ','く':'ぐ','け':'げ','こ':'ご','さ':'ざ','し':'じ','す':'ず','せ':'ぜ','そ':'ぞ','た':'だ','ち':'ぢ','つ':'づ','て':'で','と':'ど','は':'ばぱ','ひ':'びぴ','ふ':'ぶぷ','へ':'べぺ','ほ':'ぼぽ'};
 // 漢字 k が、読み span に当たるか（読みそのもの・送りがなの前まで・連濁・促音）
 let _hyOdai = {};   // いまのお題のルビにある、1字の漢字の読み
 function _hyYomiAtaru(k, span){
-  if (_hyOdai[k] && _hyOdai[k].includes(span)) return true;
+  if (_hyOdai[k] && _hyOdai[k].some(r => _hyOto(r) === _hyOto(span))) return true;
   const tab = (typeof window !== 'undefined' && window.KANJI_YOMI) || (typeof KANJI_YOMI !== 'undefined' && KANJI_YOMI) || null;
   if (!tab || !tab[k]) return false;
   for (const r of tab[k].split(' ')) {
@@ -3471,7 +3474,8 @@ function _hyYomiAtaru(k, span){
     const d = _HY_DAKU[r[0]];
     if (d) for (const c of d) cands.push(c + r.slice(1));
     for (const c of cands.slice()) if (c.length >= 2 && /[きくちつ]$/.test(c)) cands.push(c.slice(0, -1) + 'っ');
-    for (const c of cands) { if (c === span || (c.length > span.length && c.startsWith(span))) return true; }
+    const sp = _hyOto(span);
+    for (const c0 of cands) { const c = _hyOto(c0); if (c === sp || (c.length > sp.length && c.startsWith(sp))) return true; }
   }
   return false;
 }
@@ -3511,7 +3515,7 @@ function alignCharacters(recognized, phrase) {
     const kanji = _hyIsKanji(a[i-1]);
     for (let j = 1; j <= n; j++) {
       let best = INF, h = 0;
-      if (a[i-1] === b[j-1]) { best = dp[i-1][j-1]; h = 1; }
+      if (a[i-1] === b[j-1] || _hyOto(a[i-1]) === _hyOto(b[j-1])) { best = dp[i-1][j-1]; h = 1; }
       if (kanji) {
         for (let k = 1; k <= _HY_MAXSPAN && k <= j; k++) {
           if (dp[i-1][j-k] < best && _hyYomiAtaru(a[i-1], b.slice(j - k, j))) { best = dp[i-1][j-k]; h = 10 + k; }
